@@ -23,10 +23,16 @@
 //      strictly smaller; a work budget (deterministic, data-dependent)
 //      makes the parser give up on pathological inputs instead of eating
 //      the 60 s budget. Either way the entry never does worse than zlib.
-// Practice set (kit scorer): 706,971 of 1,000,000 (zlib-only build:
+//      The optimal parser only runs when the zlib-9 stream is large
+//      (OPT_GATE_BYTES below): on the practice set it wins only on the
+//      three largest instances and loses on the other five, so running it
+//      there only burns wall time. The gate is data-dependent, never the
+//      clock, so two runs stay byte-identical.
+// Practice set (kit scorer): 713,353 of 1,000,000 (zlib-only build:
 // 705,452) — the house baseline fixed-paeth 1.0.0 scores 420,399 on the
-// same set. Wall ~40-45 s of the 60 s budget on this machine, all 8
-// instances answered.
+// same set. Wall ~27 s of the 60 s budget on one CPU here, all 8
+// instances answered (the first submission timed out on the grader's
+// single CPU at ~43 s: the gate above is the fix).
 // Only Node's built-in modules are used; nothing is read from the network,
 // and nothing outside /input, /output and this file is consulted.
 
@@ -760,25 +766,35 @@ function findMatches(data) {
 // Deterministic (depends only on the input, never the clock): if a parse
 // would exceed its budget the parser gives up for that instance (and, for
 // the run-wide budget, for the rest of the run) and the caller falls back
-// to zlib level 9. Practice set: max 2.3e9 per instance, 8.9e9 total.
+// to zlib level 9. Practice set with the size gate: max 2.3e9 per
+// instance, 4.0e9 total (the gate keeps the parser off the five smaller
+// instances entirely, so the totals are far below the caps).
 const OPT_WORK_PER_INSTANCE = 3000000000;
 const OPT_WORK_TOTAL = 12000000000;
+// Run the optimal parser only when the zlib-9 stream is this big (see
+// bestStream): below it the parser loses to zlib on the practice set and
+// only costs wall time. The gate sits in the wide gap between the largest
+// practice loser (60,833 bytes) and the smallest practice winner
+// (105,548 bytes).
+const OPT_GATE_BYTES = 90000;
 let optWorkTotal = 0;
 class OptWorkBudget extends Error {}
 
 function optimalParse(data, longest, dist, litLen, distLen, work) {
   const n = data.length;
-  const lenCost = new Float64Array(259);
+  const lenCost = new Int32Array(259);
   for (let l = 3; l <= 258; l++) lenCost[l] = litLen[LEN_SYM[l]] + LEN_EXTRA[l];
-  const distCost = new Float64Array(32769);
+  const distCost = new Int32Array(32769);
   for (let d = 1; d <= 32768; d++) distCost[d] = distLen[DIST_SYM[d]] + DIST_EXTRA[d];
-  const cost = new Float64Array(n + 1).fill(Infinity);
+  // Costs are sums of integer Huffman lengths (max ~n*15 < 2^31), so int32
+  // is exact here and a touch faster than float64 in the hot loop.
+  const cost = new Int32Array(n + 1).fill(1000000000);
   const stepLen = new Int32Array(n + 1); // 1 = literal, L = match length
   const stepDist = new Int32Array(n + 1);
   cost[0] = 0;
   for (let i = 0; i < n; i++) {
     const c = cost[i];
-    if (c === Infinity) continue;
+    if (c >= 1000000000) continue;
     if (work.count > OPT_WORK_PER_INSTANCE || optWorkTotal > OPT_WORK_TOTAL) throw new OptWorkBudget();
     // Literal.
     const lc = c + litLen[data[i]];
@@ -1019,6 +1035,16 @@ function optimalDeflateInner(data, longest, dist, work) {
 // zlib level 9. So the entry can never do worse than the zlib-only build.
 function bestStream(data) {
   const z9 = bestLevel9(data);
+  // Only run the optimal parser on large streams: on the practice set it
+  // wins only where the zlib-9 stream is over ~100 KiB (103,004 / 102,050 /
+  // 172,998 bytes vs zlib's 106,587 / 105,548 / 178,549) and loses on the
+  // five smaller ones (12,358 / 51,795 / 16,423 / 60,833 / 24,840 bytes),
+  // where running it only burns wall time. The 90,000-byte gate sits in the
+  // wide gap between the largest loser (60,833) and the smallest winner
+  // (105,548); it is data-dependent, never the clock, so two runs stay
+  // byte-identical. Skipping the parser here keeps the entry at the
+  // zlib-only score for that instance, never worse.
+  if (z9.length <= OPT_GATE_BYTES) return z9;
   let opt = null;
   try {
     opt = optimalDeflate(data);

@@ -16,7 +16,7 @@ Reads `/input/<id>/image.png` (or `MAKEFUN_INPUT_DIR`) and writes `/output/<id>/
 
 ## Practice-set result
 
-Kit scorer on the practice set: **713,353 of 1,000,000** (zlib-only build: 705,452; house baseline fixed-paeth 1.0.0: 420,399). All 8 instances answered, total 544,910 bytes (zlib-only: 557,542). Wall ~43 s of the 60 s budget on this machine.
+Kit scorer on the practice set: **713,353 of 1,000,000** (zlib-only build: 705,452; house baseline fixed-paeth 1.0.0: 420,399). All 8 instances answered, total 544,910 bytes (zlib-only: 557,542). Wall ~27 s of the 60 s budget on one CPU here. (The first submitted version ran ~43 s and timed out on the grader's single CPU; the fix is a size gate that runs the optimal parser only where the zlib-9 stream is over 90,000 bytes, plus integer DP costs — same score, ~27 s.)
 
 ---
 
